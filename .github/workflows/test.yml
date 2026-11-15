@@ -20,7 +20,7 @@ jobs:
           - snapshot
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: cachix/install-nix-action@v31.11.3
+      - uses: cachix/install-nix-action@v31.11.5
         with:
           extra_nix_config: |
             extra-substituters = https://cache.nixos.org https://nix-community.cachix.org https://emacs-ci.cachix.org
