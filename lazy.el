@@ -42,10 +42,10 @@
   "Box X into a mutable container."
   (list x))
 
-(defalias 'lazy-unbox 'car
+(defalias 'lazy-unbox #'car
   "Unbox a value from its container.")
 
-(defalias 'lazy-setbox 'setcar
+(defalias 'lazy-setbox #'setcar
   "Set the value in a boxed container.")
 
 (defmacro lazy (&rest body)
@@ -140,16 +140,16 @@
   "Return the rest of COLL after the first element."
   (cdr (lazy-force coll)))
 
-(defalias 'lazy-empty 'lazy-nil
+(defalias 'lazy-empty #'lazy-nil
   "Alias for `lazy-nil'.")
 
-(defalias 'lazy-empty-p 'lazy-null
+(defalias 'lazy-empty-p #'lazy-null
   "Alias for `lazy-null'.")
 
-(defalias 'lazy-first 'lazy-car
+(defalias 'lazy-first #'lazy-car
   "Alias for `lazy-car'.")
 
-(defalias 'lazy-rest 'lazy-cdr
+(defalias 'lazy-rest #'lazy-cdr
   "Alias for `lazy-cdr'.")
 
 (defun lazy-append (&rest colls)
