@@ -1,4 +1,9 @@
-# lazy.el
+<p align="center"><img src="docs/assets/banner.png" alt="lazy.el: Lazy sequences and lazy evaluation for Emacs Lisp" width="880"></p>
+<p align="center"><strong>Lazy sequences and lazy evaluation for Emacs Lisp</strong></p>
+<p align="center"><a href="https://github.com/conao3/lazy.el/actions/workflows/test.yml"><img src="https://github.com/conao3/lazy.el/actions/workflows/test.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://elispore.conao3.com/?q=repo:conao3/lazy.el"><img src="https://img.shields.io/static/v1?label=elispore&message=lazy.el&color=c96442" alt="Elispore"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/lazy.el" alt="License"></a> <a href="lazy.el"><img src="https://img.shields.io/badge/Emacs-25%2B-7F5AB6" alt="Emacs 25+"></a> <a href="https://github.com/conao3/lazy.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/lazy.el?style=flat" alt="GitHub stars"></a></p>
+<p align="center"><a href="#usage">Usage</a> | <a href="#development">Development</a> | <a href="#history">History</a></p>
+<h1>lazy.el</h1>
+
 Lazy evaluation library for Emacs Lisp
 
 Implementation of `SRFI 45' in Emacs Lisp and Lazy sequence functions.
