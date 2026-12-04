@@ -3,10 +3,85 @@
 ;; $ cd /path/to/lazy.el
 ;; $ emacs -L . --batch -l ert -l test/lazy-test.el -f ert-run-tests-batch-and-exit
 
+(require 'ert)
 (require 'lazy)
 
-(setq max-lisp-eval-depth 10000
-      max-specpdl-size 10000)
+(ert-deftest lazy-test-force-shared-retry ()
+  (let* ((runs 0)
+         (inner (lazy-delay
+                  (if (= (cl-incf runs) 1)
+                      (error "Retry")
+                    runs)))
+         (first (lazy inner))
+         (second (lazy inner)))
+    (should (= runs 0))
+    (should-error (lazy-force first))
+    (should (lazy-seq-p inner))
+    (should (= (lazy-force second) 2))
+    (should (= (lazy-force first) 2))
+    (should (= (lazy-force inner) 2))
+    (should (= runs 2))))
+
+(ert-deftest lazy-test-force-nil-and-invalid-return ()
+  (let* ((runs 0)
+         (promise (lazy-delay (cl-incf runs) nil))
+         (invalid (lazy (when (> runs 1) (lazy-eager 'recovered)))))
+    (should-not (lazy-force promise))
+    (should-not (lazy-force promise))
+    (should (= runs 1))
+    (should-error (lazy-force invalid) :type 'wrong-type-argument)
+    (cl-incf runs)
+    (should (eq (lazy-force invalid) 'recovered))))
+
+(ert-deftest lazy-test-force-reentrant ()
+  (let ((count 5)
+        promise)
+    (setq promise
+          (lazy-delay
+            (if (<= count 0)
+                count
+              (cl-decf count)
+              (lazy-force promise)
+              (cl-incf count 2))))
+    (should (= (lazy-force promise) 0))
+    (should (= (lazy-force promise) 0))
+    (should (= count 10))))
+
+(ert-deftest lazy-test-force-circular-return ()
+  (let (first second)
+    (setq first (lazy second)
+          second (lazy first))
+    (should-error (lazy-force first))
+    (should-error (lazy-force second))))
+
+(ert-deftest lazy-test-force-long-chain ()
+  (let ((max-lisp-eval-depth 800)
+        (promise (lazy-eager 'done)))
+    (dotimes (_ 10000)
+      (let ((next promise))
+        (setq promise (lazy next))))
+    (should (eq (lazy-force promise) 'done))))
+
+(ert-deftest lazy-test-loop-finite-and-lazy ()
+  (should-not (cl-loop for x lazy-by (lazy-nil) collect x))
+  (should (equal (cl-loop repeat 4
+                          for x lazy-by (lazy-from-seq '(nil 1))
+                          and y from 3
+                          collect (list x y))
+                 '((nil 3) (1 4))))
+  (let* ((runs 0)
+         (coll (lazy-repeatedly (lambda () (cl-incf runs)))))
+    (should-not (cl-loop repeat 0 for x lazy-by coll collect x))
+    (should (= runs 0))
+    (should (equal (cl-loop repeat 2 for x lazy-by coll collect x)
+                   '(1 2)))
+    (should (= runs 2))))
+
+(ert-deftest lazy-test-range-bounds ()
+  (should (equal (lazy-into-list (lazy-range 0 5 2)) '(0 2 4)))
+  (should (equal (lazy-into-list (lazy-range 5 0 -2)) '(5 3 1)))
+  (should (lazy-null (lazy-range 0 5 -2)))
+  (should-error (lazy-range 0 5 0)))
 
 (ert-deftest lazy-test-error-check ()
   (should (null (lazy-into-list (lazy-range 10 5))))
@@ -64,6 +139,7 @@
                  '(0 10 1 11 2 12))))
 
 (ert-deftest lazy-test-cycle ()
+  (should (lazy-null (lazy-cycle (lazy-nil))))
   (should (equal (lazy-into-list (lazy-take 10 (lazy-cycle (lazy-range 0 3))))
                  '(0 1 2 0 1 2 0 1 2 0))))
 

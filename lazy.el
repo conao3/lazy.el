@@ -60,23 +60,42 @@
   "Delay evaluation of BODY until forced."
   `(lazy (lazy-eager (progn ,@body))))
 
+(defun lazy--promise-content (promise)
+  "Return the shared content of PROMISE."
+  (unless (lazy-seq-p promise)
+    (signal 'wrong-type-argument (list 'lazy-seq-p promise)))
+  (let ((content (lazy-unbox promise)))
+    (while (eq (car content) 'lazy--forward)
+      (let ((next (cdr content)))
+        (when (eq (car next) 'lazy--forward)
+          (setcdr content (cdr next)))
+        (setq content (cdr content))))
+    (lazy-setbox promise content)
+    content))
+
 (defun lazy-force (promise)
-  "Force evaluation of PROMISE and return its value."
-  (while (let ((content (lazy-unbox promise)))
-           (cl-case (car content)
-             (lazy-eager (setq promise (cdr content))
-                         nil)
-             (lazy (let* ((promise* (funcall (cdr content)))
-                          (content  (lazy-unbox promise)))    ; *
-                     (if (not (eq (car content) 'lazy-eager)) ; *
-                         (progn (setcar content (car (lazy-unbox promise*)))
-                                (setcdr content (cdr (lazy-unbox promise*)))
-                                (lazy-setbox promise* content))))
-                   t))))
-  promise)
+  "Force evaluation of PROMISE and return its cached value.
+An error during evaluation propagates to the caller.  A subsequent
+force can retry the failed computation."
+  (when promise
+    (let ((content (lazy--promise-content promise)))
+      (while (eq (car content) 'lazy)
+        (let ((result (funcall (cdr content))))
+          (setq content (lazy--promise-content promise)) ; *
+          (unless (eq (car content) 'lazy-eager)         ; *
+            (let ((next (lazy--promise-content result)))
+              (when (eq next content)
+                (error "Lazy promise returned itself"))
+              (let ((inhibit-quit t))
+                (setcar content (car next))
+                (setcdr content (cdr next))
+                (when (eq (car next) 'lazy)
+                  (setcar next 'lazy--forward)
+                  (setcdr next content)))))))
+      (cdr content))))
 
 ;; (*) These two lines re-fetch and check the original promise in case
-;;     the first line of the let* caused it to be forced.  For an example
+;;     evaluating the thunk caused it to be forced.  For an example
 ;;     where this happens, see reentrancy test 3 below.
 ;;
 ;;=========================================================================
@@ -103,12 +122,13 @@
 ;; (defvar q
 ;;   (let ((count 5))
 ;;     (cl-labels ((get-count () count))
-;;       (let ((p (lazy-delay (if (<= count 0)
-;;                              count
-;;                            (progn (setq count (- count 1))
-;;                                   (lazy-force p)
-;;                                   (setq count (+ count 2))
-;;                                   count)))))
+;;       (let (p)
+;;         (setq p (lazy-delay (if (<= count 0)
+;;                                 count
+;;                               (progn (setq count (- count 1))
+;;                                      (lazy-force p)
+;;                                      (setq count (+ count 2))
+;;                                      count))))
 ;;         (list #'get-count p)))))
 ;; (defvar get-count (car q))
 ;; (defvar p (cadr q))
@@ -198,7 +218,7 @@
   "Return t if COLL is a lazy sequence."
   (and (consp coll)
        (consp (car coll))
-       (memq (caar coll) '(lazy lazy-eager))
+       (memq (caar coll) '(lazy lazy-eager lazy--forward))
        t))
 
 (defun lazy-do (function coll)
@@ -430,12 +450,13 @@ Return DEFAULT if not found."
                                (lazy-interpose separator rest))))))))
 
 (defun lazy-cycle (coll)
-  "Repeat COLL infinitely."
-  (let ((original coll))
-    (lazy
+  "Repeat COLL infinitely or return an empty sequence if COLL is empty."
+  (lazy
+   (if (lazy-null coll)
+       (lazy-nil)
      (cl-labels ((cycle-helper (s)
                    (if (lazy-null s)
-                       (cycle-helper original)
+                       (cycle-helper coll)
                      (lazy-cons (lazy-car s)
                                 (cycle-helper (lazy-cdr s))))))
        (cycle-helper coll)))))
@@ -586,25 +607,22 @@ Return an alist of (key . list-of-elements)."
 
 (defvar cl--loop-args)
 
-(defmacro lazy--advance-for (conscell)
-  "Advance CONSCELL to the next element in the lazy sequence."
-  `(progn
-     (setcar ,conscell (lazy-car (cdr ,conscell)))
-     (setcdr ,conscell (lazy-cdr (cdr ,conscell)))
-     ,conscell))
-
-(defmacro lazy--initialize-for (coll)
-  "Initialize a cell for iterating over lazy COLL."
-  (let ((cs (gensym "lazy--loop-temp")))
-    `(let ((,cs (cons nil ,coll)))
-       (lazy--advance-for ,cs))))
+(defun lazy--advance-for (state)
+  "Advance STATE to the next element and return non-nil on success."
+  (let ((node (lazy-force (cdr state))))
+    (when node
+      (setcar state (car node))
+      (setcdr state (cdr node))
+      t)))
 
 (defun lazy--handle-loop-for (var)
   "Support `lazy-by' in `cl-loop' for VAR."
-  (let ((coll (pop cl--loop-args)))
+  (let ((coll (pop cl--loop-args))
+        (state (gensym "lazy--loop-state")))
     (setf cl--loop-args
-          (append `(for ,var in (lazy--initialize-for ,coll)
-                        by 'lazy--advance-for)
+          (append `(with ,state = (cons nil ,coll)
+                    while (lazy--advance-for ,state)
+                    for ,var in ,state by #'identity)
                   cl--loop-args))))
 
 (put 'lazy-by 'cl-loop-for-handler 'lazy--handle-loop-for)
@@ -614,12 +632,15 @@ Return an alist of (key . list-of-elements)."
 ;;; Sequence generators
 
 (defun lazy-range (&optional start end step)
-  "Create a lazy coll of numbers from START to END by STEP."
-  (unless start (setq start 0))
-  (and end (> start end) (setq end start))
-  (unless step (setq step 1))
+  "Create a lazy sequence from START toward the exclusive END by STEP.
+START and STEP default to 0 and 1.  A nil END makes the sequence
+unbounded.  A bounded range requires a nonzero STEP."
+  (setq start (or start 0)
+        step (or step 1))
+  (when (and end (zerop step))
+    (error "Step must be nonzero for a bounded range"))
   (lazy
-   (if (and end (= start end))
+   (if (and end (if (< step 0) (<= start end) (>= start end)))
        (lazy-nil)
      (lazy-cons start (lazy-range (+ start step) end step)))))
 

@@ -28,7 +28,7 @@
               epkgs.package-lint
             ]);
           overlay = final: prev: {
-            emacs = wrapEmacs final emacs-ci-pkgs.emacs-30-1;
+            emacs = wrapEmacs final emacs-ci-pkgs.emacs-31-1;
           };
           pkgs = import inputs.nixpkgs {
             inherit system;
@@ -62,8 +62,7 @@
                 cp -r ${./.} source
                 cd source
                 chmod -R u+w .
-                make test
-                make compile
+                make lint test
                 touch $out
               ''
           ) emacsVersions;

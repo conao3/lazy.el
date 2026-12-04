@@ -90,10 +90,12 @@ Functions that create lazy sequences from various sources.
 
 #### `(lazy-range &optional start end step)`
 
-Create a lazy sequence of numbers from START to END by STEP.
+Create a lazy sequence of numbers from START toward the exclusive END by STEP.
+START defaults to zero and STEP defaults to one. A nil END makes the sequence
+unbounded. A bounded range requires a nonzero STEP.
 
 ```elisp
-(lazy-into-list (lazy-range 5))
+(lazy-into-list (lazy-range 0 5))
 ;;=> (0 1 2 3 4)
 
 (lazy-into-list (lazy-range 3 8))
@@ -101,6 +103,9 @@ Create a lazy sequence of numbers from START to END by STEP.
 
 (lazy-into-list (lazy-range 0 10 2))
 ;;=> (0 2 4 6 8)
+
+(lazy-into-list (lazy-range 5 0 -2))
+;;=> (5 3 1)
 
 ;; Infinite sequence
 (lazy-into-list (lazy-take 5 (lazy-range)))
@@ -775,20 +780,22 @@ Set value in a box. Alias for `setcar`.
 
 #### `lazy`
 
-Create a lazy promise that delays evaluation of BODY.
+Create a lazy promise that evaluates BODY when forced. BODY must return a
+promise.
 
 ```elisp
-(setq p (lazy (+ 1 2)))
+(setq p (lazy (lazy-eager (+ 1 2))))
 (lazy-force p)  ; => 3
 ```
 
 #### `lazy-delay`
 
-Similar to `lazy` but for compatibility.
+Create a lazy promise whose result is the value of BODY.
 
 #### `(lazy-force promise)`
 
-Force evaluation of a lazy PROMISE, memoizing the result.
+Force evaluation of a lazy PROMISE, memoizing its value. If evaluation signals
+an error, the caller can retry by forcing the promise again.
 
 ### Sequence construction
 
@@ -830,7 +837,8 @@ Access head and tail of a lazy sequence.
 
 ### CL-LOOP integration
 
-lazy.el provides integration with `cl-loop` using the `lazy-by` keyword.
+The `lazy-by` keyword in `cl-loop` iterates over a lazy sequence until it is
+exhausted or another loop clause ends the iteration.
 
 ```elisp
 (cl-loop repeat 10
@@ -856,10 +864,18 @@ Or add to your NixOS configuration: `https://emacs-ci.cachix.org`
 
 ## Usage
 
-Enter the development shell (Emacs 30-1 by default):
+Enter the development shell (Emacs 31.1):
 
 ```bash
 nix develop
+```
+
+Run byte compilation, lint, and tests in the development shell:
+
+```bash
+make build
+make lint
+make test
 ```
 
 Run all tests across all Emacs versions:
@@ -875,6 +891,7 @@ nix build -L .#checks.x86_64-linux.27-2
 nix build -L .#checks.x86_64-linux.28-2
 nix build -L .#checks.x86_64-linux.29-4
 nix build -L .#checks.x86_64-linux.30-1
+nix build -L .#checks.x86_64-linux.31-1
 nix build -L .#checks.x86_64-linux.snapshot
 ```
 
