@@ -618,7 +618,8 @@ Return an alist of (key . list-of-elements)."
 (defun lazy--handle-loop-for (var)
   "Support `lazy-by' in `cl-loop' for VAR."
   (let ((coll (pop cl--loop-args))
-        (state (gensym "lazy--loop-state")))
+        (state (funcall (if (fboundp 'gensym) 'gensym 'cl-gensym)
+                        "lazy--loop-state")))
     (setf cl--loop-args
           (append `(with ,state = (cons nil ,coll)
                     while (lazy--advance-for ,state)
