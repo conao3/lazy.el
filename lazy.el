@@ -266,14 +266,12 @@ force can retry the failed computation."
        (lazy-cons (lazy-car coll) (lazy-cdr coll))))))
 
 (defun lazy-take-while (pred coll)
-  "Take elements from COLL while PRED hold."
-  (if (or (null coll) (lazy-null coll))
-      (lazy-nil)
-    (lazy
-     (if (not (funcall pred (lazy-car coll)))
-         (lazy-nil)
-       (lazy-cons (lazy-car coll)
-                  (lazy-take-while pred (lazy-cdr coll)))))))
+  "Take the prefix of COLL accepted by PRED."
+  (lazy
+   (let ((node (lazy-force coll)))
+     (if (and node (funcall pred (car node)))
+         (lazy-cons (car node) (lazy-take-while pred (cdr node)))
+       (lazy-nil)))))
 
 (defun lazy-drop-while (pred coll)
   "Drop elements from COLL while PRED hold."
@@ -427,8 +425,9 @@ Return DEFAULT if not found."
 
 (defun lazy-interleave (&rest colls)
   "Interleave elements from COLLS."
-  (setq colls (cl-remove-if #'lazy-null colls))
   (lazy
+   (while (and colls (lazy-null (car colls)))
+     (pop colls))
    (if (null colls)
        (lazy-nil)
      (lazy-cons (lazy-car (car colls))
@@ -471,8 +470,8 @@ Return DEFAULT if not found."
                    (lazy-repeatedly function))))
 
 (defun lazy-iterate (function x)
-  "Create an infinite coll by applying FUNCTION to X repeatedly."
-  (lazy (lazy-cons x (lazy-iterate function (funcall function x)))))
+  "Create an infinite sequence starting with X, then apply FUNCTION on demand."
+  (lazy-cons x (lazy (lazy-iterate function (funcall function x)))))
 
 (defun lazy-distinct (coll)
   "Remove duplicate elements from COLL."
@@ -714,18 +713,22 @@ START defaults to 0, so the coll is: BASE^0, BASE^1, BASE^2, ..."
                 (expt base (or start 0))))
 
 (defun lazy-lines (file)
-  "Return a lazy coll of lines from FILE."
+  "Return a lazy sequence of lines from the beginning of FILE.
+Use the visiting buffer and preserve its point and narrowing."
   (let ((buffer (find-file-noselect file)))
     (lazy-unfold
-     (lambda (buf)
-       (with-current-buffer buf
-         (unless (eobp)
-           (let ((line (buffer-substring-no-properties
-                        (line-beginning-position)
-                        (line-end-position))))
-             (forward-line 1)
-             (cons line buf)))))
-     buffer)))
+     (lambda (position)
+       (with-current-buffer buffer
+         (save-excursion
+           (save-restriction
+             (widen)
+             (goto-char position)
+             (unless (eobp)
+               (let ((line (buffer-substring-no-properties
+                            (point) (line-end-position))))
+                 (forward-line 1)
+                 (cons line (point))))))))
+     1)))
 
 
 (provide 'lazy)

@@ -187,7 +187,8 @@ Create an infinite sequence by calling FUNCTION repeatedly.
 
 #### `(lazy-iterate function x)`
 
-Create an infinite sequence by applying FUNCTION to X repeatedly.
+Create an infinite sequence starting with X. Apply FUNCTION to the previous
+element each time another element is requested.
 
 ```elisp
 (lazy-into-list (lazy-take 5 (lazy-iterate (lambda (x) (* x 2)) 1)))
@@ -229,7 +230,9 @@ Otherwise returns random floats in [0.0, 1.0).
 
 #### `(lazy-lines file)`
 
-Return a lazy sequence of lines from FILE.
+Return a lazy sequence of lines from the beginning of FILE. Each sequence
+tracks its own position and preserves point and narrowing in the visiting
+buffer.
 
 ```elisp
 (lazy-into-list (lazy-take 3 (lazy-lines "/etc/hosts")))
