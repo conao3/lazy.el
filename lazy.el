@@ -436,17 +436,19 @@ Return DEFAULT if not found."
                                (list (lazy-cdr (car colls)))))))))
 
 (defun lazy-interpose (separator coll)
-  "Insert SEPARATOR between elements of COLL."
+  "Insert SEPARATOR between elements of COLL.
+Reading the first result does not look ahead to the second input."
   (lazy
-   (if (lazy-null coll)
-       (lazy-nil)
-     (let ((first (lazy-car coll))
-           (rest (lazy-cdr coll)))
-       (if (lazy-null rest)
-           (lazy-cons first (lazy-nil))
-         (lazy-cons first
-                    (lazy-cons separator
-                               (lazy-interpose separator rest))))))))
+   (let ((node (lazy-force coll)))
+     (if node
+         (lazy-cons
+          (car node)
+          (lazy
+           (if (lazy-null (cdr node))
+               (lazy-nil)
+             (lazy-cons separator
+                        (lazy-interpose separator (cdr node))))))
+       (lazy-nil)))))
 
 (defun lazy-cycle (coll)
   "Repeat COLL infinitely or return an empty sequence if COLL is empty."
@@ -494,16 +496,17 @@ Return DEFAULT if not found."
                                 (lazy-cdr coll))))))))
 
 (defun lazy-reductions (function initial-value coll)
-  "Return a coll of successive reductions of COLL.
-Use FUNCTION and INITIAL-VALUE for the reduction."
-  (lazy
-   (if (lazy-null coll)
-       (lazy-cons initial-value (lazy-nil))
-     (lazy-cons initial-value
-                (lazy-reductions function
-                                 (funcall function initial-value
-                                          (lazy-car coll))
-                                 (lazy-cdr coll))))))
+  "Return successive reductions of COLL using FUNCTION.
+The first element is INITIAL-VALUE, without forcing COLL."
+  (lazy-cons
+   initial-value
+   (lazy
+    (let ((node (lazy-force coll)))
+      (if node
+          (lazy-reductions function
+                           (funcall function initial-value (car node))
+                           (cdr node))
+        (lazy-nil))))))
 
 (defun lazy-split-at (n coll)
   "Split COLL at position N, returning (BEFORE . AFTER)."
@@ -551,29 +554,55 @@ Use FUNCTION and INITIAL-VALUE for the reduction."
            (lazy-cons result (lazy-keep function (lazy-cdr coll)))
          (lazy-keep function (lazy-cdr coll)))))))
 
-(defun lazy-partition (n coll)
-  "Partition COLL into chunks of size N."
-  (when (< n 1) (error "N must be positive"))
+(defun lazy--partition (n coll keep-partial)
+  "Partition COLL into lists of size N, keeping the rest if KEEP-PARTIAL."
   (lazy
-   (let ((chunk (lazy-into-list (lazy-take n coll))))
-     (if (= (length chunk) n)
-         (lazy-cons chunk (lazy-partition n (lazy-drop n coll)))
+   (let ((tail coll)
+         (remaining n)
+         node chunk)
+     (while (and (> remaining 0) (setq node (lazy-force tail)))
+       (push (car node) chunk)
+       (setq tail (cdr node)
+             remaining (1- remaining)))
+     (if (and chunk (or keep-partial (zerop remaining)))
+         (lazy-cons (nreverse chunk) (lazy--partition n tail keep-partial))
        (lazy-nil)))))
 
-(defun lazy-partition-by (function coll)
-  "Partition COLL when FUNCTION result change."
+(defun lazy-partition (n coll)
+  "Partition COLL into lists of size N, discarding any short final chunk.
+N must be a positive integer."
+  (unless (and (integerp n) (> n 0))
+    (error "N must be a positive integer"))
+  (lazy--partition n coll nil))
+
+(defun lazy-partition-all (n coll)
+  "Partition COLL into lists of size N, keeping any short final chunk.
+N must be a positive integer."
+  (unless (and (integerp n) (> n 0))
+    (error "N must be a positive integer"))
+  (lazy--partition n coll t))
+
+(defun lazy--partition-keyed (coll)
+  "Group consecutive key-value pairs in COLL by equal keys."
   (lazy
-   (if (lazy-null coll)
-       (lazy-nil)
-     (let* ((first (lazy-car coll))
-            (fval (funcall function first))
-            (run (lazy-cons first
-                            (lazy-take-while
-                             (lambda (x) (equal (funcall function x) fval))
-                             (lazy-cdr coll)))))
-       (lazy-cons (lazy-into-list run)
-                  (lazy-partition-by function
-                                     (lazy-drop (lazy-length run) coll)))))))
+   (let ((node (lazy-force coll)))
+     (if (not node)
+         (lazy-nil)
+       (let ((key (caar node))
+             (tail (cdr node))
+             (run (list (cdar node))))
+         (while (and (setq node (lazy-force tail))
+                     (equal key (caar node)))
+           (push (cdar node) run)
+           (setq tail (cdr node)))
+         (lazy-cons (nreverse run) (lazy--partition-keyed tail)))))))
+
+(defun lazy-partition-by (function coll)
+  "Group consecutive elements of COLL whose FUNCTION results are equal.
+Return each run as a list.  Finding its end can force one element
+of the next run, whose key is reused."
+  (lazy--partition-keyed
+   (lazy-map (lambda (elt) (cons (funcall function elt) elt)) coll)))
 
 (defun lazy-group-by (function coll)
   "Group elements of COLL by the result of FUNCTION.
@@ -589,15 +618,30 @@ Return an alist of (key . list-of-elements)."
                groups)
       result)))
 
-(defun lazy-flatten (coll)
-  "Flatten one level of nesting in COLL."
+(defun lazy--flatten (coll nested)
+  "Flatten COLL one level, starting with the elements of NESTED."
   (lazy
-   (if (lazy-null coll)
-       (lazy-nil)
-     (let ((first (lazy-car coll)))
-       (if (lazy-seq-p first)
-           (lazy-append first (lazy-flatten (lazy-cdr coll)))
-         (lazy-cons first (lazy-flatten (lazy-cdr coll))))))))
+   (let ((outer coll)
+         (inner nested)
+         outer-node inner-node)
+     (while (and (not (setq inner-node (lazy-force inner)))
+                 (setq outer-node (lazy-force outer))
+                 (lazy-seq-p (car outer-node)))
+       (setq inner (car outer-node)
+             outer (cdr outer-node)))
+     (cond
+      (inner-node
+       (lazy-cons (car inner-node)
+                  (lazy--flatten outer (cdr inner-node))))
+      (outer-node
+       (lazy-cons (car outer-node)
+                  (lazy--flatten (cdr outer-node) nil)))
+      (t (lazy-nil))))))
+
+(defun lazy-flatten (coll)
+  "Flatten one level of nested lazy sequences in COLL.
+Other elements, including ordinary lists, are returned unchanged."
+  (lazy--flatten coll nil))
 
 ;; `cl-loop' support
 ;;

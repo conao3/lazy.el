@@ -488,7 +488,8 @@ Interleave elements from COLLS.
 
 #### `(lazy-interpose separator coll)`
 
-Insert SEPARATOR between elements of COLL.
+Insert SEPARATOR between elements of COLL, without a leading or trailing
+separator. Reading the first result does not force the next input element.
 
 ```elisp
 (lazy-into-list
@@ -498,7 +499,8 @@ Insert SEPARATOR between elements of COLL.
 
 #### `(lazy-flatten coll)`
 
-Flatten one level of nesting in COLL.
+Flatten one level of nested lazy sequences in COLL. Ordinary lists and
+other values are returned unchanged; use `lazy-from-seq` to flatten a list.
 
 ```elisp
 (lazy-into-list
@@ -510,7 +512,7 @@ Flatten one level of nesting in COLL.
 
 (lazy-into-list
  (lazy-flatten
-  (lazy-from-seq '(1 (2 3) 4))))
+  (lazy-from-seq (list 1 (lazy-from-seq '(2 3)) 4))))
 ;;=> (1 2 3 4)
 ```
 
@@ -518,16 +520,30 @@ Flatten one level of nesting in COLL.
 
 #### `(lazy-partition n coll)`
 
-Partition COLL into chunks of size N.
+Partition COLL into lists of size N, discarding any shorter final chunk.
+N must be a positive integer.
 
 ```elisp
 (lazy-into-list (lazy-partition 3 (lazy-range 0 10)))
 ;;=> ((0 1 2) (3 4 5) (6 7 8))
 ```
 
+#### `(lazy-partition-all n coll)`
+
+Partition COLL into lists of size N, keeping any shorter final chunk.
+N must be a positive integer. Both fixed-size partition functions consume
+only enough input to fill each chunk and can operate on infinite sequences.
+
+```elisp
+(lazy-into-list (lazy-partition-all 3 (lazy-range 0 8)))
+;;=> ((0 1 2) (3 4 5) (6 7))
+```
+
 #### `(lazy-partition-by function coll)`
 
-Partition COLL when FUNCTION result changes.
+Group consecutive elements of COLL whose FUNCTION results are `equal`.
+To determine where a run ends, this can read the first element of the next
+run. The key for that element is reused. A run must be finite to be returned.
 
 ```elisp
 (lazy-into-list
@@ -540,7 +556,8 @@ Partition COLL when FUNCTION result changes.
 
 #### `(lazy-reductions function initial-value coll)`
 
-Return a sequence of successive reductions of COLL.
+Return a sequence of successive reductions of COLL. The first result is
+INITIAL-VALUE, even for an empty COLL, and can be read without forcing COLL.
 
 ```elisp
 (lazy-into-list
