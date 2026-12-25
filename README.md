@@ -312,7 +312,8 @@ Drop the last N elements from COLL.
 
 #### `(lazy-take-last n coll)`
 
-Take the last N elements from COLL.
+Take the last N elements from COLL. Forcing the result reads all of COLL,
+which must be finite.
 
 ```elisp
 (lazy-into-list (lazy-take-last 2 (lazy-range 0 5)))
@@ -692,10 +693,11 @@ With 3 args: `(lazy-reduce function initial-value coll)`
 
 #### `(lazy-reduce-while pred function initial-value coll)`
 
-Reduce COLL while PRED holds.
+Reduce COLL while PRED holds. PRED receives each new accumulated value. The
+first value it rejects is returned.
 
 ```elisp
-(lazy-reduce-while (lambda (acc x) (< acc 10))
+(lazy-reduce-while (lambda (acc) (< acc 10))
                    #'+
                    0
                    (lazy-range 1))
@@ -706,13 +708,14 @@ Reduce COLL while PRED holds.
 
 #### `(lazy-find pred coll &optional default)`
 
-Find the first element in COLL where PRED holds.
+Find the first element in COLL where PRED holds, or return DEFAULT when COLL
+ends without a match. An infinite COLL must contain a match.
 
 ```elisp
 (lazy-find (lambda (x) (> x 5)) (lazy-range))
 ;;=> 6
 
-(lazy-find #'stringp (lazy-range) 'not-found)
+(lazy-find #'stringp (lazy-range 0 10) 'not-found)
 ;;=> not-found
 ```
 
@@ -770,7 +773,7 @@ Split COLL where PRED changes from true to false.
 #### `(lazy-group-by function coll)`
 
 Group elements of COLL by the result of FUNCTION.
-Return an alist of (key . list-of-elements).
+Return an alist of (key . list-of-elements) in order of first key appearance.
 
 ```elisp
 (lazy-group-by (lambda (x) (mod x 3))

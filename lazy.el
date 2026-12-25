@@ -302,17 +302,18 @@ force can retry the failed computation."
   (lazy
    (let ((ahead (lazy-drop n coll)))
      (cl-labels ((drop-helper (s a)
-                   (if (lazy-null a)
-                       (lazy-nil)
-                     (lazy-cons (lazy-car s)
-                                (drop-helper (lazy-cdr s)
-                                             (lazy-cdr a))))))
+                   (lazy
+                    (if (lazy-null a)
+                        (lazy-nil)
+                      (lazy-cons (lazy-car s)
+                                 (drop-helper (lazy-cdr s)
+                                              (lazy-cdr a)))))))
        (drop-helper coll ahead)))))
 
 (defun lazy-take-last (n coll)
-  "Take the last N elements from COLL."
-  (let ((all (lazy-into-list coll)))
-    (lazy-from-seq (last all n))))
+  "Take the last N elements from COLL.
+Forcing the result reads all of COLL, which must be finite."
+  (lazy (lazy-from-seq (last (lazy-into-list coll) n))))
 
 (defun lazy-subseq (start end coll)
   "Return a subsequence of COLL from START to END."
@@ -391,7 +392,9 @@ With 3 args: (lazy-reduce function initial-value coll)"
         acc)))))
 
 (defun lazy-reduce-while (pred function initial-value coll)
-  "Reduce COLL with FUNCTION while PRED hold."
+  "Reduce COLL with FUNCTION from INITIAL-VALUE while PRED hold.
+PRED receives each new accumulated value.  The first value it rejects
+is returned."
   (if (lazy-null coll)
       initial-value
     (let ((acc initial-value))
@@ -456,10 +459,11 @@ Reading the first result does not look ahead to the second input."
    (if (lazy-null coll)
        (lazy-nil)
      (cl-labels ((cycle-helper (s)
-                   (if (lazy-null s)
-                       (cycle-helper coll)
-                     (lazy-cons (lazy-car s)
-                                (cycle-helper (lazy-cdr s))))))
+                   (lazy
+                    (if (lazy-null s)
+                        (cycle-helper coll)
+                      (lazy-cons (lazy-car s)
+                                 (cycle-helper (lazy-cdr s)))))))
        (cycle-helper coll)))))
 
 (defun lazy-repeat (x)
@@ -606,17 +610,21 @@ of the next run, whose key is reused."
 
 (defun lazy-group-by (function coll)
   "Group elements of COLL by the result of FUNCTION.
-Return an alist of (key . list-of-elements)."
-  (let ((groups (make-hash-table :test 'equal)))
+Return an alist of (key . list-of-elements) in order of first key
+appearance."
+  (let ((groups (make-hash-table :test 'equal))
+        result)
     (lazy-doseq (elt coll)
       (let* ((key (funcall function elt))
-             (existing (gethash key groups)))
-        (puthash key (cons elt existing) groups)))
-    (let (result)
-      (maphash (lambda (k v)
-                 (push (cons k (reverse v)) result))
-               groups)
-      result)))
+             (group (gethash key groups)))
+        (if group
+            (push elt (cdr group))
+          (setq group (list key elt))
+          (puthash key group groups)
+          (push group result))))
+    (dolist (group result)
+      (setcdr group (nreverse (cdr group))))
+    (nreverse result)))
 
 (defun lazy--flatten (coll nested)
   "Flatten COLL one level, starting with the elements of NESTED."
@@ -688,17 +696,24 @@ unbounded.  A bounded range requires a nonzero STEP."
        (lazy-nil)
      (lazy-cons start (lazy-range (+ start step) end step)))))
 
-(defun lazy--sieve (coll)
-  "Sieve of Eratosthenes for COLL."
-  (lazy
-   (lazy-cons (lazy-car coll)
-              (lazy--sieve (lazy-filter (lambda (x)
-                                          (/= 0 (% x (lazy-car coll))))
-                                        (lazy-cdr coll))))))
+(defun lazy--prime-p (n primes)
+  "Return t if no element of PRIMES up to the square root of N divides N.
+PRIMES is an ascending lazy sequence of the primes below N."
+  (let ((prime t)
+        divisor)
+    (while (and prime
+                (setq divisor (lazy-car primes))
+                (<= (* divisor divisor) n))
+      (setq prime (/= 0 (% n divisor))
+            primes (lazy-cdr primes)))
+    prime))
 
 (defun lazy-primes ()
   "Return an infinite lazy coll of prime numbers."
-  (lazy--sieve (lazy-range 2)))
+  (let (primes)
+    (setq primes
+          (lazy-cons 2 (lazy-filter (lambda (n) (lazy--prime-p n primes))
+                                    (lazy-range 3 nil 2))))))
 
 (defun lazy-fibonacci ()
   "Return an infinite lazy coll of Fibonacci numbers."
