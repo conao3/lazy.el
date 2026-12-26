@@ -1,0 +1,84 @@
+{
+  "scope": "Full review of lazy.el (794 lines) and test/lazy-test.el (535 lines), plus Makefile, flake.nix and the test workflow. Stage 1 findings require independent verification. No removal is authorized by this report.",
+  "negative_checks": "No wholly vacuous ERT test, fixed sleep, victim-process delay, or confirmed dead compatibility path. Repeated forces test memoization. The public aliases and cl-gensym fallback have compatibility roles.",
+  "count": 11,
+  "findings": [
+    {
+      "id": 1,
+      "category": "Weak assertion",
+      "location": "test/lazy-test.el:91",
+      "title": "Taking zero masks negative drop",
+      "evidence": "The assertion can detect a construction error or a broken zero take. It cannot detect a wrong returned sequence because lazy-take short-circuits before forcing it. Taking two should yield (0 1)."
+    },
+    {
+      "id": 2,
+      "category": "Redundant operation",
+      "location": "test/lazy-test.el:459-463",
+      "title": "Sorting hides the group order",
+      "evidence": "The keys already appear in order 0, 1, 2. Comparing directly checks the same groups and their order. Keep the nonnumeric-order coverage at lines 525-530."
+    },
+    {
+      "id": 3,
+      "category": "Repeated example",
+      "location": "lazy.el:97-138",
+      "title": "Two commented reentrancy examples overlap executable coverage",
+      "evidence": "The Scheme and Lisp examples mirror lazy-test-force-reentrant at test/lazy-test.el:36-48. Preserve the rationale for re-reading after thunk evaluation and the John Shutt attribution."
+    },
+    {
+      "id": 4,
+      "category": "Redundant wrapper",
+      "location": "lazy.el:469-476",
+      "title": "Repeat generators delay twice",
+      "evidence": "Both outer lazy forms return lazy-cons, which already delays evaluation of the element and tail. Verify first-force timing, retries and memoization for a stateful callback before simplifying."
+    },
+    {
+      "id": 5,
+      "category": "Duplicated logic",
+      "location": "lazy.el:197-215",
+      "title": "Length walkers duplicate empty checks",
+      "evidence": "Both functions special-case nil even though lazy-null accepts nil and the loops start at zero. Preserve the bound check before any read for zero-length requests."
+    },
+    {
+      "id": 6,
+      "category": "Duplicated logic",
+      "location": "lazy.el:364-392",
+      "title": "Two reduction loops perform the same update",
+      "evidence": "The initial accumulator and starting tail differ. Both branches then apply the same lazy-doseq update. Verify empty, singleton and explicit nil seeds separately."
+    },
+    {
+      "id": 7,
+      "category": "Duplicated logic",
+      "location": "lazy.el:575-588",
+      "title": "Partition size checks are identical",
+      "evidence": "Both public entry points validate n before calling lazy--partition. A shared check must still signal at construction, including for empty input."
+    },
+    {
+      "id": 8,
+      "category": "Redundant binding",
+      "location": "lazy.el:737-745",
+      "title": "The vector and string helper captures a constant index",
+      "evidence": "idx is bound to zero and used only to start helper. The recursive index i carries all subsequent state."
+    },
+    {
+      "id": 9,
+      "category": "Bug",
+      "location": "lazy.el:217-222, 629-650",
+      "title": "Ordinary list mistaken for a promise",
+      "evidence": "Evaluate (lazy-into-list (lazy-flatten (lazy-from-seq (list (quote ((lazy . 3) x)))))). Emacs 30.1 signals (invalid-function 3) instead of preserving the list. The tag check accepts a multi-element box with a non-callable thunk. Check valid shared forwarding boxes too."
+    },
+    {
+      "id": 10,
+      "category": "Bug",
+      "location": "lazy.el:244-266, 529-536",
+      "title": "Fractional counts can prevent termination",
+      "evidence": "(lazy-into-list (lazy-take-nth 1.5 (lazy-range 0 5))) yields (0). Subtracting one from 1.5 never reaches zero, so drop exhausts finite input and cannot produce a result for unbounded input. The same counter affects take. Reject fractional counts before traversal."
+    },
+    {
+      "id": 11,
+      "category": "Bug",
+      "location": "lazy.el:364-376",
+      "title": "Unsupported reduction arity discards arguments",
+      "evidence": "(lazy-reduce #'+ 0 (lazy-range 1 5) (quote extra)) returns 10. More than two rest arguments select the second as input and ignore both the seed and surplus arguments. Check arity before forcing any input."
+    }
+  ]
+}

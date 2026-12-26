@@ -1,0 +1,27 @@
+{
+  "base": "09377a955f1d3cbd1f8f8705dade5e700bf52634",
+  "environment": "Codex Cloud Debian 13 x86_64, GNU Emacs 30.1",
+  "command": "make test",
+  "timer": "perf_counter_ns around make including compilation and both ERT passes",
+  "wall_ns": [
+    9568093828,
+    10450970992,
+    10276127745,
+    9131077750,
+    9996143291,
+    10280232622,
+    10560026599,
+    10629785352,
+    10005463393,
+    11141802373
+  ],
+  "median_seconds": 10.2781801835,
+  "successful_runs": 10,
+  "tests_per_pass": 60,
+  "passes_per_run": [
+    "source",
+    "byte-compiled"
+  ],
+  "unexpected": 0,
+  "observed_flakes": []
+}
